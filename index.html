@@ -1,4 +1,4 @@
-<!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"><meta name="theme-color" content="#050505"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><link rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdib3g9IjAgMCA2NCA2NCI+PHRleHQgeD0iMzIiIHk9IjU0IiBmb250LXNpemU9IjU0IiB0ZXh0LWFuY2hvcj0ibWlkZGxlIj7wn46EPC90ZXh0Pjwvc3ZnPg=="><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="format-detection" content="telephone=no"><title>Grand Luxury Tree v17.6.5 - UI Hints</title><style>/* ================= 1. 基础设置 ================= */body { margin: 0; overflow: hidden; background-color: #050505; font-family: 'Microsoft YaHei', 'Songti SC', serif; }
+<!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"><meta name="theme-color" content="#050505"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><link rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCI+PHRleHQgeD0iMzIiIHk9IjU0IiBmb250LXNpemU9IjU0IiB0ZXh0LWFuY2hvcj0ibWlkZGxlIj7wn46EPC90ZXh0Pjwvc3ZnPg=="><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="format-detection" content="telephone=no"><title>Grand Luxury Tree v17.6.5 - UI Hints</title><style>/* ================= 1. 基础设置 ================= */body { margin: 0; overflow: hidden; background-color: #050505; font-family: 'Microsoft YaHei', 'Songti SC', serif; }
         #canvas-container { width: 100vw; height: 100vh; position: absolute; top: 0; left: 0; z-index: 1; }
         
         @import url('https://fonts.googleapis.com/css2?family=Cinzel:wght@700&family=Great+Vibes&family=Monoton&family=Abril+Fatface&family=Ma+Shan+Zheng&display=swap');
@@ -213,13 +213,77 @@ const DB_NAME = "GrandTreeDB_v17_Clean";
         const FONT_STYLES = { 'style1': { font: "'Ma Shan Zheng', cursive", spacing: "4px", shadow: "2px 2px 8px rgba(180,50,50,0.8)", transform: "none" }, 'style2': { font: "'Cinzel', serif", spacing: "6px", shadow: "0 0 20px rgba(255,215,0,0.5)", transform: "none" }, 'style3': { font: "'Great Vibes', cursive", spacing: "1px", shadow: "0 0 15px rgba(255,200,255,0.7)", transform: "none" }, 'style4': { font: "'Monoton', cursive", spacing: "1px", shadow: "0 0 10px #fff", transform: "none" }, 'style5': { font: "'Abril Fatface', cursive", spacing: "0px", shadow: "0 5px 15px rgba(0,0,0,0.8)", transform: "none" } };
 
         let db;
-        function initDB() { if(EXPORTED_DATA) return Promise.resolve(null); return new Promise(r=>{const q=indexedDB.open(DB_NAME,1);q.onupgradeneeded=e=>{const d=e.target.result;if(!d.objectStoreNames.contains('photos'))d.createObjectStore('photos',{keyPath:"id"});if(!d.objectStoreNames.contains('music'))d.createObjectStore('music',{keyPath:"id"})};q.onsuccess=e=>{db=e.target.result;r(db)};q.onerror=()=>r(null)});}
-        function savePhotoToDB(b){if(!db)return null;const t=db.transaction('photos',"readwrite");const i=Date.now()+Math.random().toString();t.objectStore('photos').add({id:i,data:b});return i;}
-        function loadPhotosFromDB(){if(EXPORTED_DATA) return Promise.resolve(EXPORTED_DATA.photos || []); if(!db)return Promise.resolve([]); return new Promise(r=>{db.transaction('photos',"readonly").objectStore('photos').getAll().onsuccess=e=>r(e.target.result)});}
-        function deletePhotoFromDB(i){if(db)db.transaction('photos',"readwrite").objectStore('photos').delete(i);}
-        function clearPhotosDB(){if(db)db.transaction('photos',"readwrite").objectStore('photos').clear();}
-        function saveMusicToDB(b){if(!db)return;const t=db.transaction('music',"readwrite");t.objectStore('music').put({id:'bgm',data:b});}
-        function loadMusicFromDB(){if(EXPORTED_DATA && EXPORTED_DATA.music) return Promise.resolve(dataURLtoBlob(EXPORTED_DATA.music)); if(!db)return Promise.resolve(null);return new Promise(r=>{db.transaction('music',"readonly").objectStore('music').get('bgm').onsuccess=e=>r(e.target.result?e.target.result.data:null)});}
+        // 增强版 initDB：确保 photos/music 两个 store 一定存在；缺失时自动升级版本重建
+        function initDB() {
+            if (EXPORTED_DATA) return Promise.resolve(null);
+            return new Promise(r => {
+                let settled = false;
+                const done = (v) => { if (!settled) { settled = true; r(v); } };
+                const open = (version) => {
+                    let q;
+                    try {
+                        q = version ? indexedDB.open(DB_NAME, version) : indexedDB.open(DB_NAME);
+                    } catch (e) {
+                        console.warn('IndexedDB open throw', e);
+                        return done(null);
+                    }
+                    q.onupgradeneeded = e => {
+                        const d = e.target.result;
+                        if (!d.objectStoreNames.contains('photos')) d.createObjectStore('photos', { keyPath: 'id' });
+                        if (!d.objectStoreNames.contains('music')) d.createObjectStore('music', { keyPath: 'id' });
+                    };
+                    q.onsuccess = e => {
+                        const d = e.target.result;
+                        // 二次校验：若 store 缺失（历史遗留的坏版本），升级版本重开
+                        if (!d.objectStoreNames.contains('photos') || !d.objectStoreNames.contains('music')) {
+                            const next = d.version + 1;
+                            try { d.close(); } catch (_) {}
+                            open(next);
+                            return;
+                        }
+                        db = d;
+                        done(db);
+                    };
+                    q.onerror = () => { console.warn('IndexedDB open error'); done(null); };
+                    q.onblocked = () => { console.warn('IndexedDB blocked by another tab'); done(null); };
+                };
+                open();
+            });
+        }
+        // 保存失败不再抛异常，只返回 null；渲染流程不受影响
+        function savePhotoToDB(b){
+            if(!db) return null;
+            try {
+                const t = db.transaction('photos', "readwrite");
+                const i = Date.now() + Math.random().toString();
+                t.objectStore('photos').add({ id: i, data: b });
+                return i;
+            } catch (e) {
+                console.warn('savePhotoToDB failed:', e);
+                return null;
+            }
+        }
+        function loadPhotosFromDB(){
+            if(EXPORTED_DATA) return Promise.resolve(EXPORTED_DATA.photos || []);
+            if(!db) return Promise.resolve([]);
+            return new Promise(r=>{
+                try {
+                    db.transaction('photos',"readonly").objectStore('photos').getAll().onsuccess=e=>r(e.target.result);
+                } catch (e) { console.warn('loadPhotosFromDB failed:', e); r([]); }
+            });
+        }
+        function deletePhotoFromDB(i){ if(!db || !i) return; try { db.transaction('photos',"readwrite").objectStore('photos').delete(i); } catch(e){ console.warn(e); } }
+        function clearPhotosDB(){ if(!db) return; try { db.transaction('photos',"readwrite").objectStore('photos').clear(); } catch(e){ console.warn(e); } }
+        function saveMusicToDB(b){ if(!db) return; try { db.transaction('music',"readwrite").objectStore('music').put({id:'bgm',data:b}); } catch(e){ console.warn(e); } }
+        function loadMusicFromDB(){
+            if(EXPORTED_DATA && EXPORTED_DATA.music) return Promise.resolve(dataURLtoBlob(EXPORTED_DATA.music));
+            if(!db) return Promise.resolve(null);
+            return new Promise(r=>{
+                try {
+                    db.transaction('music',"readonly").objectStore('music').get('bgm').onsuccess=e=>r(e.target.result?e.target.result.data:null);
+                } catch (e) { console.warn(e); r(null); }
+            });
+        }
         function dataURLtoBlob(dataurl) { var arr = dataurl.split(','), mime = arr[0].match(/:(.*?);/)[1], bstr = atob(arr[1]), n = bstr.length, u8arr = new Uint8Array(n); while(n--){ u8arr[n] = bstr.charCodeAt(n); } return new Blob([u8arr], {type:mime}); }
 
         let scene, camera, renderer, composer, mainGroup, particleSystem=[], photoMeshGroup=new THREE.Group(), snowInstancedMesh, snowDummy=new THREE.Object3D(), snowData=[], clock=new THREE.Clock(), handLandmarker, videoElement, caneTexture, bgmAudio=new Audio(); bgmAudio.loop=true; let isMusicPlaying=false;
@@ -310,8 +374,8 @@ const DB_NAME = "GrandTreeDB_v17_Clean";
         window.stopRotate=()=> { manualRotateState={x:0,y:0}; };
         window.resetRotation=()=> { STATE.rotation={x:0,y:0}; if(STATE.mode!=='TREE')setMode('TREE'); };
 
-        // ================= V17.6.5: UI + Keyboard =================
-window.setupEvents = function() {
+        // ================= 事件绑定（仅一份，不再重复） =================
+        window.setupEvents = function() {
             window.addEventListener('resize', () => { 
                 camera.aspect = window.innerWidth/window.innerHeight; 
                 camera.updateProjectionMatrix(); 
@@ -319,40 +383,41 @@ window.setupEvents = function() {
                 composer.setSize(window.innerWidth, window.innerHeight); 
             });
             
+            // 上传照片：先保存（可能失败）再渲染，保证照片一定显示
             document.getElementById('file-input').addEventListener('change', (e) => {
-                const files = e.target.files; if(!files.length) return;
+                const files = e.target.files; 
+                if (!files || !files.length) return;
                 Array.from(files).forEach(f => {
                     const reader = new FileReader();
                     reader.onload = (ev) => {
                         const base64 = ev.target.result;
-                        const id = savePhotoToDB(base64);
-                        createPhotoTexture(base64, id);
-                    }
+                        let id = null;
+                        try { id = savePhotoToDB(base64); } catch (err) { console.warn('保存照片失败:', err); }
+                        createPhotoTexture(base64, id); // 即使 id 为 null 也照样渲染
+                    };
                     reader.readAsDataURL(f);
                 });
+                e.target.value = ''; // 允许重复选择同一张图
             });
+            
             document.getElementById('music-input').addEventListener('change', (e) => {
                 const file = e.target.files[0];
                 if (file) {
-                    saveMusicToDB(file);
+                    try { saveMusicToDB(file); } catch (err) { console.warn(err); }
                     bgmAudio.src = URL.createObjectURL(file);
                     bgmAudio.play().then(() => { isMusicPlaying = true; updatePlayBtnUI(true); }).catch(console.error);
                 }
             });
 
             // --- Keyboard Controls ---
-window.addEventListener('keydown', (e) => {
+            window.addEventListener('keydown', (e) => {
                 if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
-
                 const k = e.key.toLowerCase();
                 const code = e.code;
-
                 if (k === 'h') window.toggleUI();
-
                 if (code === 'Space') { e.preventDefault(); setMode('TREE'); }
                 if (k === 'z') setMode('SCATTER');
                 if (k === 'x') triggerPhotoGrab();
-
                 if (code === 'ArrowUp') manualRotateState.x = -1;
                 if (code === 'ArrowDown') manualRotateState.x = 1;
                 if (code === 'ArrowLeft') manualRotateState.y = -1;
@@ -398,7 +463,23 @@ window.addEventListener('keydown', (e) => {
                 const ls=(mode==='FOCUS'&&this.mesh===ft)?8.0:4.0; this.mesh.position.lerp(tg,ls*dt);
                 if(mode==='SCATTER'){this.mesh.rotation.x+=this.spinSpeed.x*dt;this.mesh.rotation.y+=this.spinSpeed.y*dt;this.mesh.rotation.z+=this.spinSpeed.z*dt;}else if(mode==='TREE'){this.mesh.rotation.x=THREE.MathUtils.lerp(this.mesh.rotation.x,0,dt);this.mesh.rotation.z=THREE.MathUtils.lerp(this.mesh.rotation.z,0,dt);this.mesh.rotation.y+=0.5*dt;}
                 if(mode==='FOCUS'&&this.mesh===ft){this.mesh.lookAt(camera.position);if(STATE.focusType===1)this.mesh.rotateZ(0.38);if(STATE.focusType===2)this.mesh.rotateZ(-0.15);if(STATE.focusType===3)this.mesh.rotateX(-0.4);}
-                let s=this.baseScale;if(this.isDust){s=this.baseScale*(0.8+0.4*Math.sin(clock.elapsedTime*4+this.mesh.id));if(mode==='TREE')s=0;}else if(mode==='SCATTER'&&this.type==='PHOTO')s=this.baseScale*2.5;else if(mode==='FOCUS'){if(this.mesh===ft){if(STATE.focusType===2)s=3.5;else if(STATE.focusType===3)s=4.8;else s=3.0;}else s=this.baseScale*0.8;}this.mesh.scale.lerp(new THREE.Vector3(s,s,s),6*dt);
+                // 缩放逻辑：照片在 TREE 模式下放大，避免被粒子淹没
+                let s=this.baseScale;
+                if(this.isDust){
+                    s=this.baseScale*(0.8+0.4*Math.sin(clock.elapsedTime*4+this.mesh.id));
+                    if(mode==='TREE')s=0;
+                } else if(this.type==='PHOTO'){
+                    if(mode==='TREE') s=this.baseScale*2.4;
+                    else if(mode==='SCATTER') s=this.baseScale*2.5;
+                    else if(mode==='FOCUS'){
+                        if(this.mesh===ft){ if(STATE.focusType===2)s=3.5; else if(STATE.focusType===3)s=4.8; else s=3.0; }
+                        else s=this.baseScale*0.8;
+                    }
+                } else if(mode==='FOCUS'){
+                    if(this.mesh===ft){ if(STATE.focusType===2)s=3.5; else if(STATE.focusType===3)s=4.8; else s=3.0; }
+                    else s=this.baseScale*0.8;
+                }
+                this.mesh.scale.lerp(new THREE.Vector3(s,s,s),6*dt);
             }
         }
 
@@ -548,34 +629,8 @@ window.addEventListener('keydown', (e) => {
         let lvt=-1,lastDetect=0;async function predictWebcam(){if(videoElement&&handLandmarker&&videoElement.readyState>=2&&videoElement.currentTime!==lvt){const now=performance.now();if(now-lastDetect>=(IS_MOBILE?70:33)){lastDetect=now;lvt=videoElement.currentTime;try{const r=handLandmarker.detectForVideo(videoElement,now);processGestures(r);refreshHint();document.getElementById('cam-status').classList.toggle('active',r.landmarks.length>0);}catch(e){console.warn(e);}}}requestAnimationFrame(predictWebcam);}
         function processGestures(r){if(r.landmarks&&r.landmarks.length>0){STATE.hand.detected=true;const lm=r.landmarks[0];STATE.hand.x=(lm[9].x-0.5)*2;STATE.hand.y=(lm[9].y-0.5)*2;const thumb=lm[4],index=lm[8],wrist=lm[0],middle=lm[12];const pd=Math.hypot(thumb.x-index.x,thumb.y-index.y);const od=Math.hypot(middle.x-wrist.x,middle.y-wrist.y);if(STATE.mode==='FOCUS'){if(pd>0.1)setMode('SCATTER');return;}if(pd<0.05&&STATE.mode!=='FOCUS')triggerPhotoGrab();else if(od>0.4)setMode('SCATTER');else if(od<0.2)setMode('TREE');}else STATE.hand.detected=false;}
 
-        window.setupEvents=()=>{
-            window.addEventListener('resize',()=>{camera.aspect=window.innerWidth/window.innerHeight;camera.updateProjectionMatrix();renderer.setSize(window.innerWidth,window.innerHeight);composer.setSize(window.innerWidth,window.innerHeight)});
-            document.getElementById('file-input').addEventListener('change',e=>{Array.from(e.target.files).forEach(f=>{const r=new FileReader();r.onload=ev=>{const i=new Image();i.src=ev.target.result;i.onload=()=>{const id=savePhotoToDB(ev.target.result);createPhotoTexture(ev.target.result,id)}};r.readAsDataURL(f)})});
-            document.getElementById('music-input').addEventListener('change',e=>{const f=e.target.files[0];if(f){saveMusicToDB(f);bgmAudio.src=URL.createObjectURL(f);bgmAudio.play().then(()=>{isMusicPlaying=true;updatePlayBtnUI(true)}).catch(console.error)}});
-            
-            // 键盘交互
-window.addEventListener('keydown', (e) => {
-                if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
-                const code = e.code;
-                const k = e.key.toLowerCase();
-                
-                if (k === 'h') window.toggleUI();
-                if (code === 'Space') { e.preventDefault(); setMode('TREE'); }
-                if (k === 'z') setMode('SCATTER');
-                if (k === 'x') triggerPhotoGrab();
-
-                if (code === 'ArrowUp') manualRotateState.x = -1;
-                if (code === 'ArrowDown') manualRotateState.x = 1;
-                if (code === 'ArrowLeft') manualRotateState.y = -1;
-                if (code === 'ArrowRight') manualRotateState.y = 1;
-            });
-            window.addEventListener('keyup', (e) => {
-                const code = e.code;
-                if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(code)) manualRotateState = { x: 0, y: 0 };
-            });
-        }
         window.openDeleteManager=async()=>{document.getElementById('delete-manager').classList.remove('hidden');const g=document.getElementById('photo-grid');g.innerHTML='';const ps=await loadPhotosFromDB();if(!ps||ps.length===0)g.innerHTML='<div style="color:#888;">暂无照片</div>';else ps.forEach(p=>{const d=document.createElement('div');d.className='photo-item';const i=document.createElement('img');i.className='photo-thumb';i.src=p.data;const b=document.createElement('div');b.className='delete-x';b.innerText='X';b.onclick=e=>{e.stopPropagation();confirmDelete(p.id,d)};d.appendChild(i);d.appendChild(b);g.appendChild(d)})}
-        window.confirmDelete=(id,el)=>{deletePhotoFromDB(id);el.remove();const p=particleSystem.find(pa=>pa.photoId===id);if(p){photoMeshGroup.remove(p.mesh);particleSystem.splice(particleSystem.indexOf(p),1)}}
+        window.confirmDelete=(id,el)=>{ if(id) deletePhotoFromDB(id); el.remove(); const p=particleSystem.find(pa=>pa.photoId===id); if(p){photoMeshGroup.remove(p.mesh);particleSystem.splice(particleSystem.indexOf(p),1)} }
         window.clearAllPhotos=()=>{if(confirm("确定要清空所有照片吗？")){clearPhotosDB();particleSystem.filter(p=>p.type==='PHOTO').forEach(p=>photoMeshGroup.remove(p.mesh));particleSystem=particleSystem.filter(p=>p.type!=='PHOTO');window.openDeleteManager()}}
         window.closeDeleteManager=()=>{document.getElementById('delete-manager').classList.add('hidden')}
 
